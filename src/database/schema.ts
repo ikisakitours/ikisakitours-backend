@@ -771,3 +771,36 @@ export const adminAuditLogsRelations = relations(adminAuditLogs, ({ one }) => ({
     references: [adminUsers.id],
   }),
 }));
+
+// ── Developer Technical Error Logs Table ─────────────────────────────
+export const systemErrorLogs = pgTable('system_error_logs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  errorId: varchar('error_id', { length: 40 }).notNull(),
+  statusCode: integer('status_code').notNull(),
+  severity: varchar('severity', { length: 20 }).notNull(),
+  method: varchar('method', { length: 16 }).notNull(),
+  path: text('path').notNull(),
+  errorCode: varchar('error_code', { length: 100 }),
+  adminMessage: text('admin_message').notNull(),
+  technicalMessage: text('technical_message').notNull(),
+  stackTrace: text('stack_trace'),
+  requestContext: jsonb('request_context').$type<{
+    query?: Record<string, any>;
+    params?: Record<string, any>;
+    body?: any;
+    headers?: Record<string, any>;
+  }>(),
+  userContext: jsonb('user_context').$type<{
+    userId?: string | null;
+    email?: string | null;
+    role?: string | null;
+    ip?: string | null;
+    userAgent?: string | null;
+    origin?: string | null;
+  }>(),
+  resolved: boolean('resolved').default(false).notNull(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
