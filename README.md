@@ -95,7 +95,7 @@ flowchart LR
 
 ---
 
-## Module Directory (All 21 Domains)
+## Module Directory (All 22 Domains)
 
 | Domain                           | Route Mount                                | Operational & Business Capabilities                                                                                                                                                                |
 | :------------------------------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,6 +120,7 @@ flowchart LR
 | **Newsletter Leads**             | `/api/newsletter`                          | Email marketing lead capture with duplicate prevention and unsubscribe handling                                                                                                                    |
 | **Media & Asset CDN**            | `/api/uploads`                             | High-speed single and batch `.webp` uploads to Cloudflare R2 bucket with automated folder tagging and orphan asset cleanup                                                                         |
 | **System & Crons**               | `/api/cron`                                | Automated Supabase pooler warmth maintenance ping avoiding free-tier inactivity timeouts                                                                                                           |
+| **Developer Error Logs**         | `/api/error-logs`                          | Global centralized exception capture (`AllExceptionsFilter`), admin-friendly error translation, `ERR-...` reference IDs, sanitized request/user context, and `SUPER_ADMIN` log management         |
 
 ---
 
@@ -391,6 +392,16 @@ To provide defense-grade security for registered travelers, the customer authent
   - Social OAuth users (or password users) supply a live 6-digit TOTP code from their authenticator app.
 - Upon successful verification, securely nulls `twoFactorSecret` and sets `isTwoFactorEnabled: false`.
 
+### 11. Global Exception Translation & Developer Error Logs Engine (`/api/error-logs`)
+
+A centralized, zero-miss error handling and observability pipeline built with NestJS `APP_FILTER` (`AllExceptionsFilter`) and PostgreSQL persistence (`system_error_logs`):
+
+- **Human-Readable Error Translation (`error-translator.util.ts`):** Translates raw PostgreSQL errors (`23505` duplicate key, `23502` NOT NULL, `23503` foreign key, `22P02` invalid UUID/syntax, `22001` length overflow, `42P01`/`42703` schema mismatch, `08006` connection errors), `ValidationPipe` arrays, `MulterError` upload limits, network failures, and unhandled `500` exceptions into clear, plain-English messages for Admins and Clients—never exposing raw SQL or internal stack traces.
+- **Unique Error Reference IDs (`ERR-XXXXXXXX`):** Every error response includes an `errorId` alongside `statusCode`, `error`, `message`, `timestamp`, and `path` so staff can share exact reference IDs for rapid debugging.
+- **Full Technical Persistence for Developers:** Non-blocking writes to `system_error_logs` capture `severity` (`CRITICAL`, `ERROR`, `WARN`), `errorCode`, `adminMessage`, raw `technicalMessage`, full `stackTrace`, `requestContext` (`query`, `params`, `body`, safe `headers`), and `userContext` (`userId`, `email`, `role`, `ip`, `userAgent`, `origin`).
+- **Recursive Secret Redaction (`sanitizer.util.ts`):** Automatically masks sensitive fields (`password`, `passwordHash`, `token`, `access_token`, `refreshToken`, `secret`, `twoFactorSecret`, `twoFactorTicket`, `authorization`, `cookie`, `x-admin-key`) as `[REDACTED]` before persisting payloads.
+- **Strict Super-Admin Access:** All log inspection, filtering, resolution (`resolved` / `reopen`), and cleanup endpoints are guarded by `AdminAuthGuard`, `RolesGuard`, `@Roles(AdminRole.SUPER_ADMIN)`, `QueryErrorLogsDto`, `ResolveErrorLogDto`, and `ParseUUIDPipe`.
+
 ---
 
 ## API Service Layer Reference
@@ -595,10 +606,24 @@ All staff endpoints require `@UseGuards(AdminAuthGuard, RolesGuard)` and appropr
 
 ### Media Uploads & Storage (`/api/uploads`)
 
-| Method | Endpoint              |         Auth          | Description                                           |
-| :----- | :-------------------- | :-------------------: | :---------------------------------------------------- |
-| `POST` | `/api/uploads/single` | `x-admin-key` / Guard | Upload single image to Cloudflare R2                  |
-| `POST` | `/api/uploads/batch`  | `x-admin-key` / Guard | Batch upload up to 10 images with optional folder tag |
+| Method | Endpoint                      |         Auth          | Description                                                                        |
+| :----- | :---------------------------- | :-------------------: | :--------------------------------------------------------------------------------- |
+| `POST` | `/api/uploads/single`         | `x-admin-key` / Guard | Upload single image to Cloudflare R2                                               |
+| `POST` | `/api/uploads/batch`          | `x-admin-key` / Guard | Batch upload up to 10 images with optional folder tag                              |
+| `POST` | `/api/uploads/presigned-urls` |   `AdminAuthGuard`    | Generate 5-minute Cloudflare R2 presigned PUT URLs for direct browser uploads      |
+
+---
+
+### Developer Error Logs (`/api/error-logs`)
+
+Restricted strictly to `@Roles(AdminRole.SUPER_ADMIN)`.
+
+| Method   | Endpoint                      |       Auth       | Description                                                                                                |
+| :------- | :---------------------------- | :--------------: | :--------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/error-logs`             | `SUPER_ADMIN`    | Paginated technical error logs with `severity`, `statusCode`, `method`, `resolved`, and `search` + `stats` |
+| `GET`    | `/api/error-logs/:id`         | `SUPER_ADMIN`    | Retrieve full single error log diagnostics (`stackTrace`, `requestContext`, `userContext`)                 |
+| `PATCH`  | `/api/error-logs/:id/resolve` | `SUPER_ADMIN`    | Mark an error log as resolved or reopen it (`{ resolved: boolean }`)                                       |
+| `DELETE` | `/api/error-logs/clear`       | `SUPER_ADMIN`    | Clear resolved error logs (`?onlyResolved=true`) or purge all logs (`?onlyResolved=false`)                 |
 
 ---
 
@@ -735,6 +760,14 @@ ikisakitours-backend/
     │   └── schema.ts                      # Central PostgreSQL table declarations
     ├── destinations/                      # Destination hubs & coordinate map points
     ├── email/                             # Email service & Resend templates
+    ├── error-logs/                        # Global exception filter, error translator & developer logs API
+    │   ├── dto/                           # Query & resolve DTOs with strict validation
+    │   ├── all-exceptions.filter.ts       # Global APP_FILTER catching all runtime/DB/HTTP errors
+    │   ├── error-logs.controller.ts       # SUPER_ADMIN error log inspection & cleanup endpoints
+    │   ├── error-logs.module.ts
+    │   ├── error-logs.service.ts          # PostgreSQL error persistence & filtered queries
+    │   ├── error-translator.util.ts       # Human-readable error message translator
+    │   └── sanitizer.util.ts              # Recursive payload & header secret redactor
     ├── faqs/                              # Categorized multilingual FAQ repository
     ├── legaldocs/                         # Dynamic legal CMS (Terms, Privacy, Policies)
     ├── newsletter/                        # Subscriber lead management
@@ -747,6 +780,7 @@ ikisakitours-backend/
     ├── tours/                             # Core tour catalog management
     ├── tourservice/                       # Supplementary travel service guidelines
     ├── uploads/                           # Cloudflare R2 media upload service
+    │   ├── dto/                           # Presigned URL request DTOs
     │   ├── r2.provider.ts                 # S3Client dependency injection provider
     │   ├── r2-delete.util.ts              # Resilient Cloudflare R2 asset purge utility
     │   ├── uploads.controller.ts
