@@ -23,6 +23,7 @@ import { ServicePricingModule } from './servicepricing/servicepricing.module';
 import { LegalDocsModule } from './legaldocs/legaldocs.module';
 import { AdminAuthModule } from './admin-auth/admin-auth.module';
 import { AdminStaffModule } from './admin-staff/admin-staff.module';
+import { ErrorLogsModule } from './error-logs/error-logs.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { AdminStaffModule } from './admin-staff/admin-staff.module';
     LegalDocsModule,
     AdminAuthModule,
     AdminStaffModule,
+    ErrorLogsModule,
   ],
   controllers: [AppController, CronController],
   providers: [AppService],
